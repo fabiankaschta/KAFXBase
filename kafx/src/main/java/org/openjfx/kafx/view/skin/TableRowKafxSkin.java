@@ -59,6 +59,7 @@ public class TableRowKafxSkin<S> extends CellSkinBase<TableRow<S>> {
 	}
 
 	private void requestCellUpdate() {
+		updateFaintSelection();
 		getSkinnable().requestLayout();
 
 		// update the index of all children cells (JDK-8119094).
