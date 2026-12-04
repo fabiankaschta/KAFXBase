@@ -5,6 +5,7 @@ import org.openjfx.kafx.controller.TranslationController;
 import org.openjfx.kafx.view.skin.TableViewKafxSkin;
 
 import javafx.event.Event;
+import javafx.event.EventHandler;
 import javafx.event.EventType;
 import javafx.geometry.Pos;
 import javafx.scene.Node;
@@ -12,8 +13,10 @@ import javafx.scene.control.ContentDisplay;
 import javafx.scene.control.Control;
 import javafx.scene.control.TableCell;
 import javafx.scene.control.TablePosition;
+import javafx.scene.control.TableView;
 import javafx.scene.input.KeyCode;
 import javafx.scene.input.KeyEvent;
+import javafx.scene.input.MouseEvent;
 
 public abstract class TableCellEditControl<S, T> extends TableCell<S, T> {
 
@@ -37,7 +40,20 @@ public abstract class TableCellEditControl<S, T> extends TableCell<S, T> {
 
 	protected Node graphic;
 	private Control control;
-	private boolean canceled;
+	
+	private final EventHandler<MouseEvent> commitOnTablePress = event -> {
+	    if (!isEditing() || control == null || !control.isFocused()) {
+	        return;
+	    }
+	    if (event.getTarget() instanceof Node target) {
+	        for (Node node = target; node != null; node = node.getParent()) {
+	            if (node == this) {
+	                return;
+	            }
+	        }
+	        commitEdit(getFromControl());
+	    }
+	};
 
 	protected TableCellEditControl() {
 		this(null);
@@ -48,6 +64,16 @@ public abstract class TableCellEditControl<S, T> extends TableCell<S, T> {
 		this.graphic = graphic;
 		this.setContentDisplay(ContentDisplay.RIGHT);
 		this.setGraphicTextGap(0);
+		this.editingProperty().addListener((_, _, editing) -> {
+		    TableView<S> table = getTableView();
+		    if (table != null) {
+		        if (editing) {
+		            table.addEventFilter(MouseEvent.MOUSE_PRESSED, commitOnTablePress);
+		        } else {
+		            table.removeEventFilter(MouseEvent.MOUSE_PRESSED, commitOnTablePress);
+		        }
+		    }
+		});
 	}
 
 	protected final Control getControl() {
@@ -73,14 +99,14 @@ public abstract class TableCellEditControl<S, T> extends TableCell<S, T> {
 
 	@Override
 	public final void cancelEdit() {
-		if (this.canceled) {
-			super.cancelEdit();
-			this.setCellText();
-			this.setGraphic(this.graphic);
-			this.canceled = false;
-		} else {
-			commitEdit(getFromControl());
-		}
+	    super.cancelEdit();
+	    if (isEmpty()) {
+	        setText(null);
+	        setGraphic(null);
+	    } else {
+	        setCellText();
+	        setGraphic(graphic);
+	    }
 	}
 
 	@Override
@@ -99,7 +125,6 @@ public abstract class TableCellEditControl<S, T> extends TableCell<S, T> {
 				this.setGraphic(this.graphic);
 			}
 		}
-		this.canceled = false;
 	}
 
 	protected abstract void setCellText();
@@ -122,8 +147,11 @@ public abstract class TableCellEditControl<S, T> extends TableCell<S, T> {
 			}
 		});
 		control.addEventFilter(KeyEvent.KEY_PRESSED, event -> {
-			if (event.getTarget() == control) {
+			if (event.getTarget() == control && isEditing()) {
 				TablePosition<S, ?> current = getTableView().getEditingCell();
+			    if (current == null) {
+			        return;
+			    }
 				int row = current.getRow();
 				int col = getTableView().getVisibleLeafIndex(current.getTableColumn());
 				// enter => confirm edit
@@ -153,7 +181,6 @@ public abstract class TableCellEditControl<S, T> extends TableCell<S, T> {
 					}
 				} else if (event.getCode() == KeyCode.ESCAPE) {
 					event.consume();
-					canceled = true;
 					cancelEdit();
 				} else if (event.getCode() == KeyCode.RIGHT
 						|| (!event.isShiftDown() && event.getCode() == KeyCode.TAB)) {

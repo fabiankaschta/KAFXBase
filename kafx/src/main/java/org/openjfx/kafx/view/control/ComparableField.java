@@ -153,10 +153,10 @@ public class ComparableField<T extends Comparable<T>> extends TextField {
 					setText(value.get() == null ? "" : this.converter.toString(value.get()));
 				} else {
 					try {
-						T newValueGrade = this.converter.fromString(text);
-						if (getMin() != null && getMin().compareTo(newValueGrade) > 0
-								|| getMax() != null && newValueGrade.compareTo(getMax()) > 0) {
-							value.set(newValueGrade);
+						T newValueT = this.converter.fromString(text);
+						if (getMin() != null && getMin().compareTo(newValueT) > 0
+								|| getMax() != null && newValueT.compareTo(getMax()) > 0) {
+							value.set(newValueT);
 						}
 					} catch (Exception e) {
 						setText(value.get() == null ? "" : this.converter.toString(value.get()));
@@ -175,14 +175,14 @@ public class ComparableField<T extends Comparable<T>> extends TextField {
 				return;
 			}
 			try {
-				T newValueGrade = this.converter.fromString(newValue);
-				if (value.get() != null && newValueGrade.compareTo(value.get()) == 0) {
+				T newValueT = this.converter.fromString(newValue);
+				if (value.get() != null && newValueT.compareTo(value.get()) == 0) {
 					return;
 				}
 
-				if ((getMin() == null || getMin().compareTo(newValueGrade) <= 0)
-						&& (getMax() == null || newValueGrade.compareTo(getMax()) <= 0)) {
-					value.set(newValueGrade);
+				if ((getMin() == null || getMin().compareTo(newValueT) <= 0)
+						&& (getMax() == null || newValueT.compareTo(getMax()) <= 0)) {
+					value.set(newValueT);
 				}
 			} catch (Exception e) {
 				setText(oldValue);

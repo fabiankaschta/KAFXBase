@@ -1,7 +1,5 @@
 package org.openjfx.kafx.view.skin;
 
-import java.lang.ref.Reference;
-import java.lang.ref.WeakReference;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
@@ -10,7 +8,6 @@ import java.util.Set;
 
 import org.openjfx.kafx.view.tableview.TableViewKafx;
 
-import javafx.collections.ListChangeListener;
 import javafx.collections.ObservableList;
 import javafx.scene.Node;
 import javafx.scene.control.TableCell;
@@ -26,7 +23,7 @@ public class TableRowKafxSkin<S> extends CellSkinBase<TableRow<S>> {
 	private final TableViewKafx<S> tableView;
 	private final TableViewKafxSkin<S> skin;
 
-	private Reference<HashMap<TableColumnBase<S, ?>, TableCell<S, ?>>> cellsMap;
+	private final Map<TableColumnBase<S, ?>, TableCell<S, ?>> previousCells = new HashMap<>();
 
 	private final List<TableCell<S, ?>> cells = new ArrayList<>();
 
@@ -49,7 +46,7 @@ public class TableRowKafxSkin<S> extends CellSkinBase<TableRow<S>> {
 		});
 
 		this.skin = (TableViewKafxSkin<S>) tableView.getSkin();
-		this.skin.getSelectedCells().addListener((ListChangeListener<TablePosition<S, ?>>) _ -> updateFaintSelection());
+		registerListChangeListener(this.skin.getSelectedCells(), _ -> updateFaintSelection());
 	}
 
 	private void updateFaintSelection() {
@@ -59,7 +56,6 @@ public class TableRowKafxSkin<S> extends CellSkinBase<TableRow<S>> {
 	}
 
 	private void requestCellUpdate() {
-		updateFaintSelection();
 		getSkinnable().requestLayout();
 
 		// update the index of all children cells (JDK-8119094).
@@ -79,6 +75,7 @@ public class TableRowKafxSkin<S> extends CellSkinBase<TableRow<S>> {
 	protected void layoutChildren(double x, final double y, final double w, final double h) {
 		final ObservableList<TableColumn<S, ?>> columns = tableView.getVisibleLeafColumns();
 		if (columns.isEmpty()) {
+			discardAllCells();
 			super.layoutChildren(x, y, w, h);
 			return;
 		}
@@ -87,8 +84,7 @@ public class TableRowKafxSkin<S> extends CellSkinBase<TableRow<S>> {
 		final int index = control.getIndex();
 
 		if (index < 0) {
-			getChildren().clear();
-			putCellsInCache();
+			discardAllCells();
 			return;
 		}
 
@@ -125,10 +121,6 @@ public class TableRowKafxSkin<S> extends CellSkinBase<TableRow<S>> {
 			boolean isVisible = isFixed || (x + width >= hbarValue && x <= hbarValue + tableWidth);
 
 			if (!isVisible) {
-				TableCell<S, ?> cell = getCellsMap().remove(column);
-				if (cell != null) {
-					getChildren().remove(cell);
-				}
 				if (firstVisibleCell) {
 					break;
 				}
@@ -229,6 +221,7 @@ public class TableRowKafxSkin<S> extends CellSkinBase<TableRow<S>> {
 			lastCell.pseudoClassStateChanged(TableViewKafxSkin.SINGLE_CELL, singleColumn && !paneBorderVisible);
 		}
 
+		discardPreviousCells();
 		removeDeportedCells();
 		removeUselessCell(index);
 	}
@@ -281,23 +274,29 @@ public class TableRowKafxSkin<S> extends CellSkinBase<TableRow<S>> {
 		}
 	}
 
-	/**
-	 * Return the Cache. Here we use a WeakReference because the WeakHashMap is not
-	 * working. TableCell added to it are not removed if the GC wants them. So we
-	 * put the whole cache in WeakReference. In normal condition, the cache is not
-	 * trashed that much and is efficient. In the case where the user scroll
-	 * horizontally a lot, that cache can then be trashed in order to avoid
-	 * OutOfMemoryError.
-	 *
-	 * @return
-	 */
-	private HashMap<TableColumnBase<S, ?>, TableCell<S, ?>> getCellsMap() {
-		if (cellsMap == null || cellsMap.get() == null) {
-			HashMap<TableColumnBase<S, ?>, TableCell<S, ?>> map = new HashMap<>();
-			cellsMap = new WeakReference<>(map);
-			return map;
+	private void discardPreviousCells() {
+		for (TableCell<S, ?> cell : previousCells.values()) {
+			if (cell.isEditing()) {
+				cell.cancelEdit();
+			}
+			cell.updateIndex(-1);
+			cell.updateTableView(null);
+			cell.updateTableRow(null);
+			cell.updateTableColumn(null);
+			getChildren().remove(cell);
 		}
-		return cellsMap.get();
+		previousCells.clear();
+	}
+
+	private void discardAllCells() {
+		putCellsInCache();
+		discardPreviousCells();
+	}
+
+	@Override
+	public void dispose() {
+		discardAllCells();
+		super.dispose();
 	}
 
 	/**
@@ -305,7 +304,7 @@ public class TableRowKafxSkin<S> extends CellSkinBase<TableRow<S>> {
 	 */
 	private void putCellsInCache() {
 		for (TableCell<S, ?> cell : cells) {
-			getCellsMap().put(cell.getTableColumn(), cell);
+			previousCells.put(cell.getTableColumn(), cell);
 		}
 		cells.clear();
 	}
@@ -320,10 +319,8 @@ public class TableRowKafxSkin<S> extends CellSkinBase<TableRow<S>> {
 	@SuppressWarnings({ "unchecked", "rawtypes" })
 	private TableCell<S, ?> getCell(TableColumnBase<S, ?> tcb) {
 		TableColumn tableColumn = (TableColumn<TableCell<S, ?>, ?>) tcb;
-		TableCell<S, ?> cell;
-		if (getCellsMap().containsKey(tableColumn)) {
-			cell = getCellsMap().remove(tableColumn);
-		} else {
+		TableCell<S, ?> cell = previousCells.remove(tableColumn);
+		if (cell == null) {
 			Callback cellFactory = tableColumn.getCellFactory();
 			if (cellFactory == null) {
 				cellFactory = TableColumn.DEFAULT_CELL_FACTORY;
